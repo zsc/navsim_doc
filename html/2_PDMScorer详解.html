@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>PDMScorer 详细文档</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="1_AbstractAgent详解.html">AbstractAgent 详细文档</a></li><li class="active"><a href="2_PDMScorer详解.html">PDMScorer 详细文档</a></li><li class=""><a href="3_SceneLoader详解.html">SceneLoader 详细文档</a></li><li class=""><a href="paper.html">s1: Stage-1 分数；s2: [N] Stage-2 分数数组</a></li><li class=""><a href="主要模块和调用关系图.html">NAVSIM 主要模块和调用关系图</a></li><li class=""><a href="核心概念总结.html">NAVSIM 核心概念总结</a></li><li class=""><a href="重要文件和函数TOP10.html">NAVSIM 最重要的10个文件/函数</a></li><li class=""><a href="项目功能总结.html">NAVSIM 项目功能完整总结</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <h1 id="pdmscorer">PDMScorer 详细文档</h1>
+<h2 id="_1">文件信息</h2>
+<ul>
+<li><strong>路径</strong>: <code>navsim/planning/simulation/planner/pdm_planner/scoring/pdm_scorer.py</code></li>
+<li><strong>作用</strong>: PDM评分系统的核心实现，计算EPDMS各项指标</li>
+<li><strong>重要性</strong>: ⭐⭐⭐⭐⭐ (评估系统核心)</li>
+</ul>
+<h2 id="_2">类结构</h2>
+<h3 id="pdmscorerconfig">PDMScorerConfig 配置类</h3>
+<div class="codehilite"><pre><span></span><code><span class="nd">@dataclass</span>
+<span class="k">class</span> <span class="nc">PDMScorerConfig</span><span class="p">:</span>
+    <span class="c1"># 加权指标权重</span>
+    <span class="n">progress_weight</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5.0</span>                    <span class="c1"># 进度权重</span>
+    <span class="n">ttc_weight</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5.0</span>                        <span class="c1"># 碰撞时间权重</span>
+    <span class="n">lane_keeping_weight</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span>               <span class="c1"># 车道保持权重</span>
+    <span class="n">history_comfort_weight</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span>            <span class="c1"># 历史舒适度权重</span>
+    <span class="n">two_frame_extended_comfort_weight</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span> <span class="c1"># 扩展舒适度权重</span>
+
+    <span class="c1"># 阈值参数</span>
+    <span class="n">driving_direction_horizon</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>         <span class="c1"># 行驶方向评估时间窗[s]</span>
+    <span class="n">driving_direction_compliance_threshold</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span>  <span class="c1"># 合规阈值[m]</span>
+    <span class="n">driving_direction_violation_threshold</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">6.0</span>   <span class="c1"># 违规阈值[m]</span>
+
+    <span class="n">stopped_speed_threshold</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5e-03</span>         <span class="c1"># 停止速度阈值[m/s]</span>
+    <span class="n">future_collision_horizon_window</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>   <span class="c1"># 碰撞预测时间窗[s]</span>
+    <span class="n">progress_distance_threshold</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5.0</span>       <span class="c1"># 进度距离阈值[m]</span>
+    <span class="n">lane_keeping_deviation_limit</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span>      <span class="c1"># 车道偏离限制[m]</span>
+    <span class="n">lane_keeping_horizon_window</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span>       <span class="c1"># 车道保持时间窗[s]</span>
+
+    <span class="c1"># 人类惩罚过滤</span>
+    <span class="n">human_penalty_filter</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+<h3 id="pdmscorer_1">PDMScorer 主类</h3>
+<h2 id="_3">核心属性</h2>
+<h3 id="_4">评分相关</h3>
+<ul>
+<li><code>_multi_metrics</code>: 乘法指标数组 [4, num_proposals]</li>
+<li><code>_weighted_metrics</code>: 加权指标数组 [5, num_proposals]</li>
+<li><code>_progress_raw</code>: 原始进度值</li>
+</ul>
+<h3 id="_5">状态相关</h3>
+<ul>
+<li><code>_states</code>: 提议轨迹的状态数组</li>
+<li><code>_ego_coords</code>: 自车坐标</li>
+<li><code>_ego_polygons</code>: 自车多边形（用于碰撞检测）</li>
+<li><code>_ego_areas</code>: 自车区域标记</li>
+</ul>
+<h3 id="_6">环境相关</h3>
+<ul>
+<li><code>_observation</code>: PDM观测对象</li>
+<li><code>_centerline</code>: 中心线路径</li>
+<li><code>_route_lane_ids</code>: 路线车道ID列表</li>
+<li><code>_drivable_area_map</code>: 可行驶区域地图</li>
+</ul>
+<h3 id="_7">时间索引</h3>
+<ul>
+<li><code>_collision_time_idcs</code>: 碰撞时间索引</li>
+<li><code>_ttc_time_idcs</code>: TTC违规时间索引</li>
+</ul>
+<h2 id="_8">核心方法</h2>
+<h3 id="1-score_proposals-">1. <code>score_proposals()</code> - 主评分函数</h3>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">score_proposals</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">states</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">],</span>           <span class="c1"># 提议状态</span>
+    <span class="n">observation</span><span class="p">:</span> <span class="n">PDMObservation</span><span class="p">,</span>                <span class="c1"># 观测数据</span>
+    <span class="n">centerline</span><span class="p">:</span> <span class="n">PDMPath</span><span class="p">,</span>                        <span class="c1"># 中心线</span>
+    <span class="n">route_lane_ids</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>                  <span class="c1"># 路线ID</span>
+    <span class="n">drivable_area_map</span><span class="p">:</span> <span class="n">PDMDrivableMap</span><span class="p">,</span>         <span class="c1"># 可行驶区域</span>
+    <span class="n">map_parameters</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">MapParameters</span><span class="p">],</span>    <span class="c1"># 地图参数</span>
+    <span class="n">simulated_agent_detections_tracks</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">DetectionsTracks</span><span class="p">]],</span>
+    <span class="n">human_past_trajectory</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">InterpolatedTrajectory</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]:</span>
+</code></pre></div>
+
+<p><strong>执行流程</strong>:</p>
+<ol>
+<li>初始化和重置内部状态</li>
+<li>计算自车区域</li>
+<li>计算乘法指标（4个）</li>
+<li>计算加权指标（5个）</li>
+<li>聚合PDM分数</li>
+<li>返回评分结果</li>
+</ol>
+<h3 id="2">2. 乘法指标计算</h3>
+<h4 id="_calculate_no_at_fault_collision-"><code>_calculate_no_at_fault_collision()</code> - 无责任碰撞</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">评分规则</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">无碰撞</span><span class="p">:</span> <span class="mf">1.0</span>
+<span class="o">-</span> <span class="n">与车辆碰撞</span><span class="p">:</span> <span class="mf">0.5</span>
+<span class="o">-</span> <span class="n">与行人</span><span class="o">/</span><span class="n">自行车碰撞</span><span class="p">:</span> <span class="mf">0.0</span>
+</code></pre></div>
+
+<h4 id="_calculate_drivable_area_compliance-"><code>_calculate_drivable_area_compliance()</code> - 可行驶区域合规</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">评分规则</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">完全在可行驶区域内</span><span class="p">:</span> <span class="mf">1.0</span>
+<span class="o">-</span> <span class="n">任何时刻离开可行驶区域</span><span class="p">:</span> <span class="mf">0.0</span>
+</code></pre></div>
+
+<h4 id="_calculate_traffic_light_compliance-"><code>_calculate_traffic_light_compliance()</code> - 交通灯合规</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">评分规则</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">遵守所有交通灯</span><span class="p">:</span> <span class="mf">1.0</span>
+<span class="o">-</span> <span class="n">违反红灯</span><span class="p">:</span> <span class="mf">0.0</span>
+</code></pre></div>
+
+<h4 id="_calculate_driving_direction_compliance-"><code>_calculate_driving_direction_compliance()</code> - 行驶方向合规</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">评分规则</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">正确方向</span><span class="p">:</span> <span class="mf">1.0</span>
+<span class="o">-</span> <span class="n">逆向行驶</span><span class="err">（</span><span class="n">轻微</span><span class="err">）</span><span class="p">:</span> <span class="mf">0.5</span>
+<span class="o">-</span> <span class="n">严重逆向</span><span class="p">:</span> <span class="mf">0.0</span>
+</code></pre></div>
+
+<h3 id="3">3. 加权指标计算</h3>
+<h4 id="_calculate_progress-"><code>_calculate_progress()</code> - 进度评分</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">计算方式</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">测量沿中心线的前进距离</span>
+<span class="o">-</span> <span class="n">超过阈值得满分</span><span class="err">，</span><span class="n">否则按比例</span>
+<span class="o">-</span> <span class="n">progress</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">distance</span> <span class="o">/</span> <span class="n">threshold</span><span class="p">)</span>
+</code></pre></div>
+
+<h4 id="_calculate_ttc-"><code>_calculate_ttc()</code> - 碰撞时间评分</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">计算方式</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">TTC</span> <span class="o">&gt;</span> <span class="n">阈值</span><span class="p">:</span> <span class="mf">1.0</span>
+<span class="o">-</span> <span class="n">TTC</span> <span class="err">≤</span> <span class="n">阈值</span><span class="p">:</span> <span class="mf">0.0</span>
+<span class="o">-</span> <span class="n">考虑未来1秒内的潜在碰撞</span>
+</code></pre></div>
+
+<h4 id="_calculate_lane_keeping-"><code>_calculate_lane_keeping()</code> - 车道保持评分</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">计算方式</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">横向偏离</span> <span class="o">&lt;</span> <span class="mf">0.5</span><span class="n">m</span><span class="p">:</span> <span class="mf">1.0</span>
+<span class="o">-</span> <span class="n">横向偏离</span> <span class="err">≥</span> <span class="mf">0.5</span><span class="n">m</span><span class="p">:</span> <span class="mf">0.0</span>
+<span class="o">-</span> <span class="n">在交叉口禁用此指标</span>
+</code></pre></div>
+
+<h4 id="_calculate_history_comfort-"><code>_calculate_history_comfort()</code> - 历史舒适度评分</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">评估维度</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">加速度连续性</span>
+<span class="o">-</span> <span class="n">急动度</span><span class="err">（</span><span class="n">jerk</span><span class="err">）</span><span class="n">限制</span>
+<span class="o">-</span> <span class="n">与历史轨迹的一致性</span>
+</code></pre></div>
+
+<h2 id="_9">评分聚合</h2>
+<h3 id="pdm">PDM分数计算公式</h3>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">_aggregate_pdm_scores</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">]:</span>
+    <span class="c1"># 1. 计算乘法部分（所有乘法指标相乘）</span>
+    <span class="n">multi_metric_prod</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_multi_metrics</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+
+    <span class="c1"># 2. 计算加权部分（加权平均）</span>
+    <span class="n">weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">weighted_metrics_array</span>
+    <span class="n">weighted_sum</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_weighted_metrics</span> <span class="o">*</span> <span class="n">weights</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">])</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">weight_total</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+    <span class="n">weighted_avg</span> <span class="o">=</span> <span class="n">weighted_sum</span> <span class="o">/</span> <span class="n">weight_total</span>
+
+    <span class="c1"># 3. 最终分数 = 乘法部分 × 加权部分</span>
+    <span class="n">pdm_scores</span> <span class="o">=</span> <span class="n">multi_metric_prod</span> <span class="o">*</span> <span class="n">weighted_avg</span>
+
+    <span class="k">return</span> <span class="n">pdm_scores</span>
+</code></pre></div>
+
+<h2 id="_10">关键数据结构</h2>
+<h3 id="_11">状态数组格式</h3>
+<div class="codehilite"><pre><span></span><code><span class="n">states</span><span class="o">.</span><span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="n">num_proposals</span><span class="p">,</span> <span class="n">num_frames</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
+<span class="c1"># 维度说明:</span>
+<span class="c1"># - num_proposals: 候选轨迹数量</span>
+<span class="c1"># - num_frames: 时间帧数（如40帧 = 4秒×10Hz）</span>
+<span class="c1"># - 4: [x, y, heading, velocity]</span>
+</code></pre></div>
+
+<h3 id="_12">指标索引枚举</h3>
+<h4 id="multimetricindex">MultiMetricIndex（乘法指标）</h4>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span> <span class="nc">MultiMetricIndex</span><span class="p">(</span><span class="n">IntEnum</span><span class="p">):</span>
+    <span class="n">NO_COLLISION</span> <span class="o">=</span> <span class="mi">0</span>           <span class="c1"># 无碰撞</span>
+    <span class="n">DRIVABLE_AREA</span> <span class="o">=</span> <span class="mi">1</span>         <span class="c1"># 可行驶区域</span>
+    <span class="n">DRIVING_DIRECTION</span> <span class="o">=</span> <span class="mi">2</span>     <span class="c1"># 行驶方向</span>
+    <span class="n">TRAFFIC_LIGHT_COMPLIANCE</span> <span class="o">=</span> <span class="mi">3</span>  <span class="c1"># 交通灯</span>
+</code></pre></div>
+
+<h4 id="weightedmetricindex">WeightedMetricIndex（加权指标）</h4>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span> <span class="nc">WeightedMetricIndex</span><span class="p">(</span><span class="n">IntEnum</span><span class="p">):</span>
+    <span class="n">PROGRESS</span> <span class="o">=</span> <span class="mi">0</span>              <span class="c1"># 进度</span>
+    <span class="n">TTC</span> <span class="o">=</span> <span class="mi">1</span>                   <span class="c1"># 碰撞时间</span>
+    <span class="n">LANE_KEEPING</span> <span class="o">=</span> <span class="mi">2</span>          <span class="c1"># 车道保持</span>
+    <span class="n">HISTORY_COMFORT</span> <span class="o">=</span> <span class="mi">3</span>       <span class="c1"># 历史舒适度</span>
+    <span class="n">TWO_FRAME_EXTENDED_COMFORT</span> <span class="o">=</span> <span class="mi">4</span>  <span class="c1"># 扩展舒适度</span>
+</code></pre></div>
+
+<h2 id="_13">人类惩罚过滤机制</h2>
+<h3 id="_14">过滤逻辑</h3>
+<div class="codehilite"><pre><span></span><code><span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">human_penalty_filter</span> <span class="ow">and</span> <span class="n">human_violation</span><span class="p">:</span>
+    <span class="c1"># 如果人类驾驶员也违规，则不惩罚Agent</span>
+    <span class="n">metric_value</span> <span class="o">=</span> <span class="mf">1.0</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="c1"># 正常评分</span>
+    <span class="n">metric_value</span> <span class="o">=</span> <span class="n">calculate_metric</span><span class="p">()</span>
+</code></pre></div>
+
+<p><strong>应用场景</strong>:</p>
+<ul>
+<li>避让静态障碍物时的逆向行驶</li>
+<li>紧急情况下的违规操作</li>
+<li>确保公平评估</li>
+</ul>
+<h2 id="_15">性能优化</h2>
+<h3 id="1">1. 批量计算</h3>
+<ul>
+<li>所有提议同时评分</li>
+<li>使用NumPy向量化操作</li>
+<li>避免Python循环</li>
+</ul>
+<h3 id="2_1">2. 缓存策略</h3>
+<ul>
+<li>重用多边形计算结果</li>
+<li>缓存静态地图信息</li>
+<li>懒加载观测数据</li>
+</ul>
+<h3 id="3_1">3. 早期终止</h3>
+<ul>
+<li>检测到严重违规立即返回0分</li>
+<li>跳过不必要的后续计算</li>
+</ul>
+<h2 id="_16">评分结果格式</h2>
+<h3 id="pdmresults">PDMResults 数据类</h3>
+<div class="codehilite"><pre><span></span><code><span class="nd">@dataclass</span>
+<span class="k">class</span> <span class="nc">PDMResults</span><span class="p">:</span>
+    <span class="c1"># 乘法指标</span>
+    <span class="n">no_at_fault_collisions</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">drivable_area_compliance</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">driving_direction_compliance</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">traffic_light_compliance</span><span class="p">:</span> <span class="nb">float</span>
+
+    <span class="c1"># 加权指标</span>
+    <span class="n">ego_progress</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">time_to_collision_within_bound</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">lane_keeping</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">history_comfort</span><span class="p">:</span> <span class="nb">float</span>
+
+    <span class="c1"># 聚合分数</span>
+    <span class="n">pdm_score</span><span class="p">:</span> <span class="nb">float</span>
+
+    <span class="c1"># 额外信息</span>
+    <span class="n">progress_raw</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">collision_time</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">ttc_time</span><span class="p">:</span> <span class="nb">float</span>
+</code></pre></div>
+
+<h2 id="_17">使用示例</h2>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 初始化评分器</span>
+<span class="n">scorer</span> <span class="o">=</span> <span class="n">PDMScorer</span><span class="p">(</span>
+    <span class="n">proposal_sampling</span><span class="o">=</span><span class="n">TrajectorySampling</span><span class="p">(</span><span class="n">num_poses</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">interval_length</span><span class="o">=</span><span class="mf">0.1</span><span class="p">),</span>
+    <span class="n">config</span><span class="o">=</span><span class="n">PDMScorerConfig</span><span class="p">(</span>
+        <span class="n">progress_weight</span><span class="o">=</span><span class="mf">5.0</span><span class="p">,</span>
+        <span class="n">ttc_weight</span><span class="o">=</span><span class="mf">5.0</span><span class="p">,</span>
+        <span class="n">lane_keeping_weight</span><span class="o">=</span><span class="mf">2.0</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+
+<span class="c1"># 评分提议轨迹</span>
+<span class="n">results</span> <span class="o">=</span> <span class="n">scorer</span><span class="o">.</span><span class="n">score_proposals</span><span class="p">(</span>
+    <span class="n">states</span><span class="o">=</span><span class="n">proposal_states</span><span class="p">,</span>          <span class="c1"># [N, 40, 4]</span>
+    <span class="n">observation</span><span class="o">=</span><span class="n">pdm_observation</span><span class="p">,</span>     
+    <span class="n">centerline</span><span class="o">=</span><span class="n">centerline_path</span><span class="p">,</span>
+    <span class="n">route_lane_ids</span><span class="o">=</span><span class="n">route_ids</span><span class="p">,</span>
+    <span class="n">drivable_area_map</span><span class="o">=</span><span class="n">drivable_map</span>
+<span class="p">)</span>
+
+<span class="c1"># 获取最佳提议</span>
+<span class="n">best_idx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">argmax</span><span class="p">([</span><span class="n">r</span><span class="p">[</span><span class="s1">&#39;pdm_score&#39;</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">results</span><span class="p">])</span>
+<span class="n">best_trajectory</span> <span class="o">=</span> <span class="n">proposal_states</span><span class="p">[</span><span class="n">best_idx</span><span class="p">]</span>
+</code></pre></div>
+
+<h2 id="_18">扩展点</h2>
+<ol>
+<li><strong>新评分维度</strong>: 添加新的MultiMetricIndex或WeightedMetricIndex</li>
+<li><strong>自定义权重</strong>: 通过PDMScorerConfig调整各指标权重</li>
+<li><strong>场景特定评分</strong>: 根据场景类型动态调整评分策略</li>
+<li><strong>学习型评分</strong>: 从数据中学习最优权重配置</li>
+</ol>
+<h2 id="_19">注意事项</h2>
+<ol>
+<li><strong>数值稳定性</strong>: 避免除零错误和数值溢出</li>
+<li><strong>坐标系一致性</strong>: 确保所有计算在同一坐标系</li>
+<li><strong>时间同步</strong>: 注意不同数据源的时间戳对齐</li>
+<li><strong>边界情况</strong>: 处理极端场景（如停车、掉头等）</li>
+</ol>
+            </article>
+            
+            <nav class="page-nav"><a href="1_AbstractAgent详解.html" class="nav-link prev">← AbstractAgent 详细文档</a><a href="3_SceneLoader详解.html" class="nav-link next">SceneLoader 详细文档 →</a></nav>
+        </main>
+    </div>
+</body>
+</html>

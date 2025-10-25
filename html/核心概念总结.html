@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>NAVSIM 核心概念总结</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="1_AbstractAgent详解.html">AbstractAgent 详细文档</a></li><li class=""><a href="2_PDMScorer详解.html">PDMScorer 详细文档</a></li><li class=""><a href="3_SceneLoader详解.html">SceneLoader 详细文档</a></li><li class=""><a href="paper.html">s1: Stage-1 分数；s2: [N] Stage-2 分数数组</a></li><li class=""><a href="主要模块和调用关系图.html">NAVSIM 主要模块和调用关系图</a></li><li class="active"><a href="核心概念总结.html">NAVSIM 核心概念总结</a></li><li class=""><a href="重要文件和函数TOP10.html">NAVSIM 最重要的10个文件/函数</a></li><li class=""><a href="项目功能总结.html">NAVSIM 项目功能完整总结</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <h1 id="navsim">NAVSIM 核心概念总结</h1>
+<h2 id="_1">一、核心名词解释</h2>
+<h3 id="1-navsim-navigation-simulation">1. NAVSIM (Navigation Simulation)</h3>
+<p><strong>定义</strong>: 用于自动驾驶的伪仿真（Pseudo-Simulation）评估框架
+<strong>特点</strong>: 结合了开环（open-loop）评估的效率和闭环（closed-loop）评估的鲁棒性</p>
+<h3 id="2-agent">2. Agent (智能体)</h3>
+<p><strong>定义</strong>: 执行自动驾驶决策的核心模块
+<strong>类型</strong>:</p>
+<ul>
+<li>ConstantVelocityAgent: 恒速直行基线</li>
+<li>EgoStatusMLPAgent: 基于车辆状态的MLP智能体</li>
+<li>TransfuserAgent: 融合相机和LiDAR的端到端智能体</li>
+<li>HumanAgent: 人类驾驶行为智能体</li>
+</ul>
+<h3 id="3-pdm-predictive-driver-model">3. PDM (Predictive Driver Model)</h3>
+<p><strong>定义</strong>: 预测驾驶员模型，用于生成和评估轨迹
+<strong>扩展</strong>: EPDMS (Extended PDM Score) - 扩展的评分系统</p>
+<h3 id="4-trajectory">4. Trajectory (轨迹)</h3>
+<p><strong>定义</strong>: 车辆未来的位置序列
+<strong>格式</strong>: [x, y, heading] 在BEV（鸟瞰图）坐标系中</p>
+<h3 id="5-scene">5. Scene (场景)</h3>
+<p><strong>定义</strong>: 包含车辆、道路、交通信号等信息的驾驶环境快照
+<strong>类型</strong>: </p>
+<ul>
+<li>初始场景（initial scene）</li>
+<li>后续场景（follow-up scene）</li>
+</ul>
+<h3 id="6-sensor-config">6. Sensor Config (传感器配置)</h3>
+<p><strong>包含</strong>:</p>
+<ul>
+<li>8个相机（cameras）</li>
+<li>合并的点云（merged point cloud from 5 LiDARs）</li>
+<li>历史帧（2秒，2Hz频率）</li>
+</ul>
+<h2 id="_2">二、核心动词/动作</h2>
+<h3 id="1-initialize">1. Initialize (初始化)</h3>
+<p><strong>作用</strong>: 加载模型权重、配置参数
+<strong>时机</strong>: 推理前调用一次</p>
+<h3 id="2-compute-trajectory">2. Compute Trajectory (计算轨迹)</h3>
+<p><strong>输入</strong>: AgentInput（包含传感器数据和车辆状态）
+<strong>输出</strong>: Trajectory（未来4秒，10Hz的轨迹）</p>
+<h3 id="3-forward">3. Forward (前向传播)</h3>
+<p><strong>作用</strong>: 神经网络的前向计算
+<strong>用于</strong>: 基于学习的智能体</p>
+<h3 id="4-scoreevaluate">4. Score/Evaluate (评分/评估)</h3>
+<p><strong>方法</strong>: 使用EPDMS评分系统
+<strong>包含</strong>: 碰撞、舒适度、车道保持等多个维度</p>
+<h3 id="5-cache">5. Cache (缓存)</h3>
+<p><strong>作用</strong>: 预计算和存储评估指标
+<strong>优势</strong>: 加速评估过程</p>
+<h3 id="6-train">6. Train (训练)</h3>
+<p><strong>框架</strong>: PyTorch Lightning
+<strong>支持</strong>: 特征构建器、目标构建器、损失计算</p>
+<h2 id="_3">三、核心引擎</h2>
+<h3 id="1-pdm-planner-pdm">1. PDM Planner (PDM规划器)</h3>
+<p><strong>位置</strong>: <code>navsim.planning.simulation.planner.pdm_planner</code>
+<strong>功能</strong>:</p>
+<ul>
+<li>轨迹生成（Trajectory Generation）</li>
+<li>轨迹评分（Trajectory Scoring）</li>
+<li>轨迹模拟（Trajectory Simulation）</li>
+</ul>
+<h3 id="2-pdm-simulator-pdm">2. PDM Simulator (PDM仿真器)</h3>
+<p><strong>功能</strong>:</p>
+<ul>
+<li>车辆动力学模拟（使用Kinematic Bicycle Model）</li>
+<li>LQR控制器</li>
+<li>轨迹执行</li>
+</ul>
+<h3 id="3-pdm-scorer-pdm">3. PDM Scorer (PDM评分器)</h3>
+<p><strong>评分维度</strong>:</p>
+<ul>
+<li>NC: 无责任碰撞（No at-fault Collisions）</li>
+<li>DAC: 可行驶区域合规（Drivable Area Compliance）</li>
+<li>DDC: 行驶方向合规（Driving Direction Compliance）</li>
+<li>TLC: 交通灯合规（Traffic Light Compliance）</li>
+<li>EP: 自车进度（Ego Progress）</li>
+<li>TTC: 碰撞时间（Time to Collision）</li>
+<li>LK: 车道保持（Lane Keeping）</li>
+<li>HC: 历史舒适度（History Comfort）</li>
+<li>EC: 扩展舒适度（Extended Comfort）</li>
+</ul>
+<h3 id="4-metric-caching-engine">4. Metric Caching Engine (指标缓存引擎)</h3>
+<p><strong>作用</strong>: 预计算场景的静态指标
+<strong>优势</strong>: 避免重复计算，提高效率</p>
+<h3 id="5-traffic-agents-policy">5. Traffic Agents Policy (交通参与者策略)</h3>
+<p><strong>类型</strong>:</p>
+<ul>
+<li>ConstantVelocity: 恒速策略</li>
+<li>LogReplay: 日志回放</li>
+<li>IDM (Intelligent Driver Model): 智能驾驶员模型</li>
+</ul>
+<h2 id="_4">四、点火钥匙（启动流程）</h2>
+<h3 id="1">1. 评估流程启动</h3>
+<div class="codehilite"><pre><span></span><code>run_pdm_score.py → 主入口
+  ↓
+初始化Agent
+  ↓
+加载场景数据（SceneLoader）
+  ↓
+加载缓存指标（MetricCacheLoader）
+  ↓
+两阶段评估：
+
+  <span class="k">-</span> Stage 1: 初始场景评估
+  <span class="k">-</span> Stage 2: 后续场景加权评估
+  ↓
+生成EPDMS分数
+</code></pre></div>
+
+<h3 id="2">2. 训练流程启动</h3>
+<div class="codehilite"><pre><span></span><code>run_training.py → 训练入口
+  ↓
+构建特征（FeatureBuilder）
+  ↓
+构建目标（TargetBuilder）
+  ↓
+前向传播（Forward）
+  ↓
+计算损失（Compute Loss）
+  ↓
+反向传播和优化
+</code></pre></div>
+
+<h3 id="3">3. 提交流程启动</h3>
+<div class="codehilite"><pre><span></span><code>run_create_submission_pickle.py → 生成提交文件
+  ↓
+加载测试场景
+  ↓
+运行Agent推理
+  ↓
+保存轨迹预测
+  ↓
+打包为pickle文件
+</code></pre></div>
+
+<h2 id="_5">五、数据流向</h2>
+<div class="codehilite"><pre><span></span><code>传感器数据 → AgentInput → Agent.compute_trajectory()
+     ↓                            ↓
+相机图像/LiDAR点云           特征提取
+     ↓                            ↓
+                             神经网络前向传播
+                                  ↓
+                              轨迹预测
+                                  ↓
+                             PDM评分系统
+                                  ↓
+                              EPDMS分数
+</code></pre></div>
+
+<h2 id="_6">六、核心设计理念</h2>
+<h3 id="1-pseudo-simulation">1. 伪仿真（Pseudo-Simulation）</h3>
+<ul>
+<li>结合开环和闭环的优势</li>
+<li>通过增强真实数据实现闭环效果</li>
+<li>计算效率提升6倍</li>
+</ul>
+<h3 id="2_1">2. 两阶段评估</h3>
+<ul>
+<li>第一阶段：评估初始4秒轨迹</li>
+<li>第二阶段：评估多个可能的后续场景</li>
+<li>高斯加权聚合最终分数</li>
+</ul>
+<h3 id="3_1">3. 模块化设计</h3>
+<ul>
+<li>Agent抽象接口</li>
+<li>可插拔的评分器</li>
+<li>灵活的传感器配置</li>
+<li>统一的数据加载器</li>
+</ul>
+            </article>
+            
+            <nav class="page-nav"><a href="主要模块和调用关系图.html" class="nav-link prev">← NAVSIM 主要模块和调用关系图</a><a href="重要文件和函数TOP10.html" class="nav-link next">NAVSIM 最重要的10个文件/函数 →</a></nav>
+        </main>
+    </div>
+</body>
+</html>

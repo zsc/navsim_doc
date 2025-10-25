@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>SceneLoader 详细文档</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="1_AbstractAgent详解.html">AbstractAgent 详细文档</a></li><li class=""><a href="2_PDMScorer详解.html">PDMScorer 详细文档</a></li><li class="active"><a href="3_SceneLoader详解.html">SceneLoader 详细文档</a></li><li class=""><a href="paper.html">s1: Stage-1 分数；s2: [N] Stage-2 分数数组</a></li><li class=""><a href="主要模块和调用关系图.html">NAVSIM 主要模块和调用关系图</a></li><li class=""><a href="核心概念总结.html">NAVSIM 核心概念总结</a></li><li class=""><a href="重要文件和函数TOP10.html">NAVSIM 最重要的10个文件/函数</a></li><li class=""><a href="项目功能总结.html">NAVSIM 项目功能完整总结</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <h1 id="sceneloader">SceneLoader 详细文档</h1>
+<h2 id="_1">文件信息</h2>
+<ul>
+<li><strong>路径</strong>: <code>navsim/common/dataloader.py</code></li>
+<li><strong>作用</strong>: 场景数据加载和管理，包括传感器数据和合成场景</li>
+<li><strong>重要性</strong>: ⭐⭐⭐⭐⭐ (数据管道核心)</li>
+</ul>
+<h2 id="_2">核心组件</h2>
+<h3 id="scenefilter">SceneFilter 数据类</h3>
+<div class="codehilite"><pre><span></span><code><span class="nd">@dataclass</span>
+<span class="k">class</span> <span class="nc">SceneFilter</span><span class="p">:</span>
+    <span class="n">num_frames</span><span class="p">:</span> <span class="nb">int</span>                    <span class="c1"># 场景帧数</span>
+    <span class="n">num_history_frames</span><span class="p">:</span> <span class="nb">int</span>            <span class="c1"># 历史帧数</span>
+    <span class="n">frame_interval</span><span class="p">:</span> <span class="nb">int</span>                <span class="c1"># 帧间隔</span>
+    <span class="n">has_route</span><span class="p">:</span> <span class="nb">bool</span>                    <span class="c1"># 是否需要路线</span>
+    <span class="n">max_scenes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>          <span class="c1"># 最大场景数</span>
+    <span class="n">log_names</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>     <span class="c1"># 指定日志名</span>
+    <span class="n">tokens</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>        <span class="c1"># 指定token</span>
+    <span class="n">synthetic_scene_tokens</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>  <span class="c1"># 合成场景token</span>
+    <span class="n">include_synthetic_scenes</span><span class="p">:</span> <span class="nb">bool</span>     <span class="c1"># 是否包含合成场景</span>
+</code></pre></div>
+
+<h2 id="sceneloader_1">SceneLoader 类</h2>
+<h3 id="_3">初始化参数</h3>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">data_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>                   <span class="c1"># 日志文件夹根目录</span>
+    <span class="n">original_sensor_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>        <span class="c1"># 原始传感器数据路径</span>
+    <span class="n">scene_filter</span><span class="p">:</span> <span class="n">SceneFilter</span><span class="p">,</span>         <span class="c1"># 场景过滤配置</span>
+    <span class="n">synthetic_sensor_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>  <span class="c1"># 合成传感器数据路径</span>
+    <span class="n">synthetic_scenes_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>  <span class="c1"># 合成场景路径</span>
+    <span class="n">sensor_config</span><span class="p">:</span> <span class="n">SensorConfig</span> <span class="o">=</span> <span class="n">SensorConfig</span><span class="o">.</span><span class="n">build_no_sensors</span><span class="p">()</span>
+<span class="p">):</span>
+</code></pre></div>
+
+<h3 id="_4">核心属性</h3>
+<ul>
+<li><code>scene_frames_dicts</code>: 原始场景帧字典 {token: frame_list}</li>
+<li><code>synthetic_scenes</code>: 合成场景字典 {token: [path, log_name]}</li>
+<li><code>tokens_stage_one</code>: 第一阶段token集合</li>
+<li><code>tokens_stage_two</code>: 第二阶段token集合</li>
+<li><code>_sensor_config</code>: 传感器配置</li>
+<li><code>_scene_filter</code>: 场景过滤器</li>
+</ul>
+<h2 id="_5">核心功能</h2>
+<h3 id="1-filter_scenes">1. 场景过滤 <code>filter_scenes()</code></h3>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">filter_scenes</span><span class="p">(</span>
+    <span class="n">data_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> 
+    <span class="n">scene_filter</span><span class="p">:</span> <span class="n">SceneFilter</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">FrameList</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]:</span>
+</code></pre></div>
+
+<p><strong>过滤流程</strong>:</p>
+<ol>
+<li><strong>日志过滤</strong>: 根据log_names筛选日志文件</li>
+<li><strong>场景分割</strong>: 按num_frames和frame_interval分割</li>
+<li><strong>长度过滤</strong>: 排除过短的场景</li>
+<li><strong>路线过滤</strong>: 如需要，排除无路线场景</li>
+<li><strong>Token过滤</strong>: 根据指定token筛选</li>
+<li><strong>数量限制</strong>: 达到max_scenes时停止</li>
+</ol>
+<p><strong>关键逻辑</strong>:</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 场景分割</span>
+<span class="k">def</span> <span class="nf">split_list</span><span class="p">(</span><span class="n">input_list</span><span class="p">:</span> <span class="n">List</span><span class="p">,</span> <span class="n">num_frames</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">frame_interval</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">input_list</span><span class="p">[</span><span class="n">i</span><span class="p">:</span><span class="n">i</span><span class="o">+</span><span class="n">num_frames</span><span class="p">]</span> 
+            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">input_list</span><span class="p">),</span> <span class="n">frame_interval</span><span class="p">)]</span>
+
+<span class="c1"># 过滤条件检查</span>
+<span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">frame_list</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">scene_filter</span><span class="o">.</span><span class="n">num_frames</span><span class="p">:</span>
+    <span class="k">continue</span>  <span class="c1"># 场景太短</span>
+<span class="k">if</span> <span class="n">scene_filter</span><span class="o">.</span><span class="n">has_route</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">roadblock_ids</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+    <span class="k">continue</span>  <span class="c1"># 无路线</span>
+<span class="k">if</span> <span class="n">filter_tokens</span> <span class="ow">and</span> <span class="n">token</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tokens</span><span class="p">:</span>
+    <span class="k">continue</span>  <span class="c1"># token不匹配</span>
+</code></pre></div>
+
+<h3 id="2-filter_synthetic_scenes">2. 合成场景过滤 <code>filter_synthetic_scenes()</code></h3>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">filter_synthetic_scenes</span><span class="p">(</span>
+    <span class="n">data_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
+    <span class="n">scene_filter</span><span class="p">:</span> <span class="n">SceneFilter</span><span class="p">,</span>
+    <span class="n">stage1_scenes_final_frames_tokens</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Path</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
+</code></pre></div>
+
+<p><strong>用途</strong>: 加载第二阶段评估的合成场景</p>
+<p><strong>过滤条件</strong>:</p>
+<ol>
+<li>属于第一阶段场景的后续场景</li>
+<li>匹配日志名筛选</li>
+<li>匹配token筛选（如指定）</li>
+</ol>
+<h3 id="3">3. 数据加载方法</h3>
+<h4 id="get_scene_from_tokentoken-str-scene"><code>get_scene_from_token(token: str) -&gt; Scene</code></h4>
+<div class="codehilite"><pre><span></span><code><span class="n">功能</span><span class="p">:</span> <span class="n">根据token加载完整场景</span>
+<span class="n">返回</span><span class="p">:</span> <span class="n">Scene对象</span><span class="err">，</span><span class="n">包含所有帧的数据</span>
+</code></pre></div>
+
+<h4 id="get_agent_input_from_tokentoken-str-agentinput"><code>get_agent_input_from_token(token: str) -&gt; AgentInput</code></h4>
+<div class="codehilite"><pre><span></span><code><span class="n">功能</span><span class="p">:</span> <span class="n">加载Agent输入数据</span>
+<span class="n">包含</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">当前和历史的自车状态</span><span class="err">（</span><span class="n">EgoStatus</span><span class="err">）</span>
+<span class="o">-</span> <span class="n">传感器数据</span><span class="err">（</span><span class="n">相机</span><span class="err">、</span><span class="n">LiDAR</span><span class="err">）</span>
+<span class="o">-</span> <span class="n">静态地图信息</span>
+</code></pre></div>
+
+<h4 id="get_scene_indices-listtuplestr-int"><code>get_scene_indices() -&gt; List[Tuple[str, int]]</code></h4>
+<div class="codehilite"><pre><span></span><code><span class="n">功能</span><span class="p">:</span> <span class="n">获取所有场景的索引</span>
+<span class="n">返回</span><span class="p">:</span> <span class="p">[(</span><span class="n">log_name</span><span class="p">,</span> <span class="n">scene_index</span><span class="p">),</span> <span class="o">...</span><span class="p">]</span>
+<span class="n">用途</span><span class="p">:</span> <span class="n">并行处理时的任务分配</span>
+</code></pre></div>
+
+<h2 id="_6">数据结构</h2>
+<h3 id="scene">Scene 场景数据</h3>
+<div class="codehilite"><pre><span></span><code><span class="nd">@dataclass</span>
+<span class="k">class</span> <span class="nc">Scene</span><span class="p">:</span>
+    <span class="n">scene_metadata</span><span class="p">:</span> <span class="n">SceneMetadata</span>      <span class="c1"># 场景元数据</span>
+    <span class="n">ego_states</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">EgoStatus</span><span class="p">]</span>        <span class="c1"># 自车状态序列</span>
+    <span class="n">agent_states</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">AgentStates</span><span class="p">]</span>    <span class="c1"># 其他智能体状态</span>
+    <span class="n">cameras</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Cameras</span><span class="p">]</span>             <span class="c1"># 相机数据序列</span>
+    <span class="n">lidars</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Lidar</span><span class="p">]</span>               <span class="c1"># LiDAR数据序列</span>
+    <span class="n">traffic_lights</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">TrafficLights</span><span class="p">]</span>  <span class="c1"># 交通灯状态</span>
+    <span class="n">map_api</span><span class="p">:</span> <span class="n">AbstractMap</span>               <span class="c1"># 地图API</span>
+</code></pre></div>
+
+<h3 id="agentinput">AgentInput 数据</h3>
+<div class="codehilite"><pre><span></span><code><span class="nd">@dataclass</span>
+<span class="k">class</span> <span class="nc">AgentInput</span><span class="p">:</span>
+    <span class="n">ego_statuses</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">EgoStatus</span><span class="p">]</span>      <span class="c1"># 自车状态历史</span>
+    <span class="n">cameras</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Cameras</span><span class="p">]</span>             <span class="c1"># 相机数据历史</span>
+    <span class="n">lidars</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Lidar</span><span class="p">]</span>               <span class="c1"># LiDAR数据历史</span>
+    <span class="n">map_api</span><span class="p">:</span> <span class="n">AbstractMap</span>               <span class="c1"># 地图接口</span>
+    <span class="n">route_roadblock_ids</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>     <span class="c1"># 路线ID</span>
+</code></pre></div>
+
+<h2 id="_7">两阶段加载机制</h2>
+<h3 id="_8">第一阶段（原始场景）</h3>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 加载原始场景</span>
+<span class="n">scenes_stage_one</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">scene_frames_dicts</span>
+<span class="n">tokens_stage_one</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">tokens_stage_one</span>
+
+<span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">tokens_stage_one</span><span class="p">:</span>
+    <span class="n">agent_input</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">get_agent_input_from_token</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+    <span class="c1"># 评估原始场景...</span>
+</code></pre></div>
+
+<h3 id="_9">第二阶段（合成场景）</h3>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 加载合成场景（模拟不同的初始条件）</span>
+<span class="n">tokens_stage_two</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">tokens_stage_two</span>
+
+<span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">tokens_stage_two</span><span class="p">:</span>
+    <span class="n">scene</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">get_scene_from_token</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+    <span class="c1"># 评估从不同起点开始的场景...</span>
+</code></pre></div>
+
+<h2 id="_10">传感器配置</h2>
+<h3 id="sensorconfig">SensorConfig 结构</h3>
+<div class="codehilite"><pre><span></span><code><span class="nd">@dataclass</span>
+<span class="k">class</span> <span class="nc">SensorConfig</span><span class="p">:</span>
+    <span class="n">cameras</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>    <span class="c1"># 相机配置</span>
+    <span class="n">lidar_pc</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span>   <span class="c1"># LiDAR配置</span>
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span> <span class="nf">build_all_sensors</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;加载所有传感器&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">cameras</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">lidar_pc</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span> <span class="nf">build_no_sensors</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;不加载传感器&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">cameras</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">lidar_pc</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+
+<h3 id="_11">传感器数据格式</h3>
+<h4 id="_12">相机数据</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">Cameras</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">cam_f0</span><span class="p">:</span> <span class="n">前置相机</span>
+<span class="o">-</span> <span class="n">cam_l0</span><span class="p">,</span> <span class="n">cam_l1</span><span class="p">,</span> <span class="n">cam_l2</span><span class="p">:</span> <span class="n">左侧相机</span>
+<span class="o">-</span> <span class="n">cam_r0</span><span class="p">,</span> <span class="n">cam_r1</span><span class="p">,</span> <span class="n">cam_r2</span><span class="p">:</span> <span class="n">右侧相机</span>
+<span class="o">-</span> <span class="n">cam_b0</span><span class="p">:</span> <span class="n">后置相机</span>
+
+<span class="n">每个相机包含</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">image</span><span class="p">:</span> <span class="n">图像数组</span>
+<span class="o">-</span> <span class="n">intrinsics</span><span class="p">:</span> <span class="n">内参矩阵</span>
+<span class="o">-</span> <span class="n">extrinsics</span><span class="p">:</span> <span class="n">外参矩阵</span>
+</code></pre></div>
+
+<h4 id="lidar">LiDAR数据</h4>
+<div class="codehilite"><pre><span></span><code><span class="n">Lidar</span><span class="p">:</span>
+
+<span class="o">-</span> <span class="n">lidar_pc</span><span class="p">:</span> <span class="n">点云数组</span> <span class="p">[</span><span class="n">N</span><span class="p">,</span> <span class="mi">6</span><span class="p">]</span>
+  <span class="o">-</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">z</span><span class="p">:</span> <span class="mi">3</span><span class="n">D坐标</span>
+  <span class="o">-</span> <span class="n">intensity</span><span class="p">:</span> <span class="n">强度</span>
+  <span class="o">-</span> <span class="n">ring</span><span class="p">:</span> <span class="n">激光环编号</span>
+  <span class="o">-</span> <span class="n">lidar_id</span><span class="p">:</span> <span class="n">LiDAR设备ID</span>
+</code></pre></div>
+
+<h2 id="_13">性能优化</h2>
+<h3 id="1">1. 懒加载策略</h3>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 仅在需要时加载传感器数据</span>
+<span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sensor_config</span><span class="o">.</span><span class="n">cameras</span><span class="p">:</span>
+    <span class="n">cameras</span> <span class="o">=</span> <span class="n">load_cameras</span><span class="p">(</span><span class="o">...</span><span class="p">)</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="n">cameras</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+<h3 id="2">2. 批量处理</h3>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 一次性加载整个日志文件</span>
+<span class="n">scene_dict_list</span> <span class="o">=</span> <span class="n">pickle</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="n">log_pickle_path</span><span class="p">,</span> <span class="s2">&quot;rb&quot;</span><span class="p">))</span>
+<span class="c1"># 然后分割成场景</span>
+</code></pre></div>
+
+<h3 id="3_1">3. 缓存机制</h3>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 缓存已加载的场景</span>
+<span class="k">if</span> <span class="n">token</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scene_cache</span><span class="p">:</span>
+    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scene_cache</span><span class="p">[</span><span class="n">token</span><span class="p">]</span>
+</code></pre></div>
+
+<h2 id="_14">使用示例</h2>
+<h3 id="_15">基础使用</h3>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 配置场景过滤器</span>
+<span class="n">scene_filter</span> <span class="o">=</span> <span class="n">SceneFilter</span><span class="p">(</span>
+    <span class="n">num_frames</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>           <span class="c1"># 5秒场景（10Hz）</span>
+    <span class="n">num_history_frames</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>   <span class="c1"># 1秒历史</span>
+    <span class="n">frame_interval</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>       <span class="c1"># 每10帧采样一次</span>
+    <span class="n">has_route</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>          <span class="c1"># 需要有路线</span>
+    <span class="n">max_scenes</span><span class="o">=</span><span class="mi">1000</span>          <span class="c1"># 最多1000个场景</span>
+<span class="p">)</span>
+
+<span class="c1"># 配置传感器</span>
+<span class="n">sensor_config</span> <span class="o">=</span> <span class="n">SensorConfig</span><span class="p">(</span>
+    <span class="n">cameras</span><span class="o">=</span><span class="p">[</span><span class="s1">&#39;cam_f0&#39;</span><span class="p">,</span> <span class="s1">&#39;cam_l0&#39;</span><span class="p">,</span> <span class="s1">&#39;cam_r0&#39;</span><span class="p">],</span>  <span class="c1"># 只加载前左右相机</span>
+    <span class="n">lidar_pc</span><span class="o">=</span><span class="kc">True</span>                             <span class="c1"># 加载LiDAR</span>
+<span class="p">)</span>
+
+<span class="c1"># 创建加载器</span>
+<span class="n">loader</span> <span class="o">=</span> <span class="n">SceneLoader</span><span class="p">(</span>
+    <span class="n">data_path</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s1">&#39;/data/logs&#39;</span><span class="p">),</span>
+    <span class="n">original_sensor_path</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s1">&#39;/data/sensors&#39;</span><span class="p">),</span>
+    <span class="n">scene_filter</span><span class="o">=</span><span class="n">scene_filter</span><span class="p">,</span>
+    <span class="n">sensor_config</span><span class="o">=</span><span class="n">sensor_config</span>
+<span class="p">)</span>
+
+<span class="c1"># 加载数据</span>
+<span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">loader</span><span class="o">.</span><span class="n">tokens</span><span class="p">:</span>
+    <span class="n">agent_input</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">get_agent_input_from_token</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+    <span class="c1"># 处理数据...</span>
+</code></pre></div>
+
+<h3 id="_16">两阶段评估</h3>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 第一阶段：评估原始场景</span>
+<span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">loader</span><span class="o">.</span><span class="n">tokens_stage_one</span><span class="p">:</span>
+    <span class="n">agent_input</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">get_agent_input_from_token</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+    <span class="n">trajectory</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">compute_trajectory</span><span class="p">(</span><span class="n">agent_input</span><span class="p">)</span>
+    <span class="n">score_stage1</span> <span class="o">=</span> <span class="n">evaluate</span><span class="p">(</span><span class="n">trajectory</span><span class="p">)</span>
+
+<span class="c1"># 第二阶段：评估合成场景</span>
+<span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">loader</span><span class="o">.</span><span class="n">tokens_stage_two</span><span class="p">:</span>
+    <span class="n">scene</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">get_scene_from_token</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+    <span class="c1"># 从不同起点评估</span>
+    <span class="n">trajectory</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">compute_trajectory_from_scene</span><span class="p">(</span><span class="n">scene</span><span class="p">)</span>
+    <span class="n">score_stage2</span> <span class="o">=</span> <span class="n">evaluate</span><span class="p">(</span><span class="n">trajectory</span><span class="p">)</span>
+
+<span class="c1"># 聚合分数</span>
+<span class="n">final_score</span> <span class="o">=</span> <span class="n">aggregate_scores</span><span class="p">(</span><span class="n">score_stage1</span><span class="p">,</span> <span class="n">score_stage2</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="_17">错误处理</h2>
+<h3 id="_18">常见问题</h3>
+<ol>
+<li><strong>文件不存在</strong>: 检查路径配置</li>
+<li><strong>内存溢出</strong>: 减少max_scenes或使用批处理</li>
+<li><strong>Token不匹配</strong>: 确认token存在于数据集</li>
+<li><strong>传感器数据缺失</strong>: 检查sensor_config配置</li>
+</ol>
+<h3 id="_19">调试技巧</h3>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 打印加载信息</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Loaded </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">loader</span><span class="o">.</span><span class="n">tokens</span><span class="p">)</span><span class="si">}</span><span class="s2"> scenes&quot;</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Stage 1: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">loader</span><span class="o">.</span><span class="n">tokens_stage_one</span><span class="p">)</span><span class="si">}</span><span class="s2"> tokens&quot;</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Stage 2: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">loader</span><span class="o">.</span><span class="n">tokens_stage_two</span><span class="p">)</span><span class="si">}</span><span class="s2"> tokens&quot;</span><span class="p">)</span>
+
+<span class="c1"># 检查单个场景</span>
+<span class="n">token</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">tokens</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">scene</span> <span class="o">=</span> <span class="n">loader</span><span class="o">.</span><span class="n">get_scene_from_token</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Scene frames: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">scene</span><span class="o">.</span><span class="n">ego_states</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Has cameras: </span><span class="si">{</span><span class="n">scene</span><span class="o">.</span><span class="n">cameras</span><span class="w"> </span><span class="ow">is</span><span class="w"> </span><span class="ow">not</span><span class="w"> </span><span class="kc">None</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="_20">扩展点</h2>
+<ol>
+<li><strong>自定义过滤器</strong>: 扩展SceneFilter添加新的过滤条件</li>
+<li><strong>新传感器类型</strong>: 扩展SensorConfig支持新传感器</li>
+<li><strong>数据增强</strong>: 在加载时应用数据增强</li>
+<li><strong>流式加载</strong>: 实现大规模数据的流式处理</li>
+</ol>
+            </article>
+            
+            <nav class="page-nav"><a href="2_PDMScorer详解.html" class="nav-link prev">← PDMScorer 详细文档</a><a href="paper.html" class="nav-link next">s1: Stage-1 分数；s2: [N] Stage-2 分数数组 →</a></nav>
+        </main>
+    </div>
+</body>
+</html>

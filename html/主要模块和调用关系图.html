@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>NAVSIM 主要模块和调用关系图</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="1_AbstractAgent详解.html">AbstractAgent 详细文档</a></li><li class=""><a href="2_PDMScorer详解.html">PDMScorer 详细文档</a></li><li class=""><a href="3_SceneLoader详解.html">SceneLoader 详细文档</a></li><li class=""><a href="paper.html">s1: Stage-1 分数；s2: [N] Stage-2 分数数组</a></li><li class="active"><a href="主要模块和调用关系图.html">NAVSIM 主要模块和调用关系图</a></li><li class=""><a href="核心概念总结.html">NAVSIM 核心概念总结</a></li><li class=""><a href="重要文件和函数TOP10.html">NAVSIM 最重要的10个文件/函数</a></li><li class=""><a href="项目功能总结.html">NAVSIM 项目功能完整总结</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <h1 id="navsim">NAVSIM 主要模块和调用关系图</h1>
+<h2 id="_1">一、系统架构总览</h2>
+<div class="codehilite"><pre><span></span><code>┌─────────────────────────────────────────────────────────────────┐
+│                         NAVSIM System                            │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                   │
+│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐      │
+│  │   Agents     │    │   Planning   │    │  Evaluation  │      │
+│  │   Module     │───▶│   Module     │───▶│   Module     │      │
+│  └──────────────┘    └──────────────┘    └──────────────┘      │
+│         │                    │                    │              │
+│         ▼                    ▼                    ▼              │
+│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐      │
+│  │   Common     │    │  Simulation  │    │   Traffic    │      │
+│  │  DataTypes   │◀───│   Engine     │◀───│   Agents     │      │
+│  └──────────────┘    └──────────────┘    └──────────────┘      │
+│                                                                   │
+└─────────────────────────────────────────────────────────────────┘
+</code></pre></div>
+
+<h2 id="_2">二、核心模块详解</h2>
+<h3 id="1-agents-navsimagents">1. Agents 模块 (<code>navsim/agents/</code>)</h3>
+<div class="codehilite"><pre><span></span><code>                    AbstractAgent
+                         │
+        ┌────────────────┼────────────────────┐
+        │                │                    │
+  ConstantVelocity  EgoStatusMLP        TransfuserAgent
+     Agent             Agent                  │
+        │                │                    │
+   简单基线         盲驾驶基线          ┌──────┴──────┐
+                                       │             │
+                                  TransfuserModel  Features
+                                       │             │
+                                   Backbone     Callbacks
+</code></pre></div>
+
+<h3 id="2-planning-navsimplanning">2. Planning 模块 (<code>navsim/planning/</code>)</h3>
+<div class="codehilite"><pre><span></span><code>Planning Module
+    │
+    ├── scenario_builder/
+    │   ├── NavsimScenario ────────▶ 构建场景数据
+    │   └── ScenarioUtils
+    │
+    ├── metric_caching/
+    │   ├── MetricCache ───────────▶ 缓存评估指标
+    │   └── CacheProcessor
+    │
+    ├── simulation/
+    │   └── planner/
+    │       └── pdm_planner/ ──────▶ PDM规划器核心
+    │           ├── PDMClosedPlanner
+    │           ├── observation/
+    │           ├── proposal/
+    │           ├── scoring/
+    │           └── simulation/
+    │
+    └── training/
+        ├── Dataset ────────────────▶ 训练数据管理
+        ├── FeatureBuilder
+        └── LightningModule
+</code></pre></div>
+
+<h3 id="3-pdm-planner">3. PDM Planner 详细架构</h3>
+<div class="codehilite"><pre><span></span><code><span class="n">PDMPlanner</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">├──</span><span class="w"> </span><span class="n">Observation</span><span class="w"> </span><span class="p">(</span><span class="err">观测</span><span class="p">)</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">PDMObservation</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">PDMObjectManager</span><span class="w"> </span><span class="err">──────▶</span><span class="w"> </span><span class="err">管理周围物体</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">PDMOccupancyMap</span><span class="w"> </span><span class="err">───────▶</span><span class="w"> </span><span class="err">占用栅格地图</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">├──</span><span class="w"> </span><span class="n">Proposal</span><span class="w"> </span><span class="p">(</span><span class="err">提议生成</span><span class="p">)</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">PDMGenerator</span><span class="w"> </span><span class="err">──────────▶</span><span class="w"> </span><span class="err">生成候选轨迹</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">BatchIDMPolicy</span><span class="w"> </span><span class="err">────────▶</span><span class="w"> </span><span class="n">IDM策略批处理</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">PDMProposal</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">├──</span><span class="w"> </span><span class="n">Scoring</span><span class="w"> </span><span class="p">(</span><span class="err">评分</span><span class="p">)</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">PDMScorer</span><span class="w"> </span><span class="err">─────────────▶</span><span class="w"> </span><span class="err">轨迹评分</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">PDMComfortMetrics</span><span class="w"> </span><span class="err">────▶</span><span class="w"> </span><span class="err">舒适度指标</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">SceneAggregator</span><span class="w"> </span><span class="err">──────▶</span><span class="w"> </span><span class="err">场景聚合</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">└──</span><span class="w"> </span><span class="n">Simulation</span><span class="w"> </span><span class="p">(</span><span class="err">仿真</span><span class="p">)</span>
+<span class="w">        </span><span class="err">├──</span><span class="w"> </span><span class="n">PDMSimulator</span><span class="w"> </span><span class="err">──────────▶</span><span class="w"> </span><span class="err">主仿真器</span>
+<span class="w">        </span><span class="err">├──</span><span class="w"> </span><span class="n">BatchKinematicBicycle</span><span class="w"> </span><span class="err">─▶</span><span class="w"> </span><span class="err">车辆动力学</span>
+<span class="w">        </span><span class="err">└──</span><span class="w"> </span><span class="n">BatchLQR</span><span class="w"> </span><span class="err">──────────────▶</span><span class="w"> </span><span class="n">LQR控制器</span>
+</code></pre></div>
+
+<h2 id="_3">三、主要调用流程</h2>
+<h3 id="1-run_pdm_scorepy">1. 评估流程 (run_pdm_score.py)</h3>
+<div class="codehilite"><pre><span></span><code><span class="n">run_pdm_score</span><span class="p">()</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">├─▶</span><span class="w"> </span><span class="mf">1.</span><span class="w"> </span><span class="err">初始化组件</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">instantiate</span><span class="p">(</span><span class="n">Agent</span><span class="p">)</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">instantiate</span><span class="p">(</span><span class="n">Simulator</span><span class="p">)</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">instantiate</span><span class="p">(</span><span class="n">Scorer</span><span class="p">)</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">SceneLoader</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">MetricCacheLoader</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">├─▶</span><span class="w"> </span><span class="mf">2.</span><span class="w"> </span><span class="err">第一阶段评估</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">scene_loader</span><span class="o">.</span><span class="n">get_agent_input</span><span class="p">()</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">agent</span><span class="o">.</span><span class="n">compute_trajectory</span><span class="p">()</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">pdm_score</span><span class="p">()</span><span class="w"> </span><span class="err">──────────────────▶</span><span class="w"> </span><span class="err">计算</span><span class="n">EPDMS</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">traffic_simulation</span><span class="p">()</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">└─▶</span><span class="w"> </span><span class="mf">3.</span><span class="w"> </span><span class="err">第二阶段评估</span>
+<span class="w">        </span><span class="err">├──</span><span class="w"> </span><span class="n">load_follow_up_scenes</span><span class="p">()</span>
+<span class="w">        </span><span class="err">├──</span><span class="w"> </span><span class="n">weighted_aggregation</span><span class="p">()</span><span class="w"> </span><span class="err">───────▶</span><span class="w"> </span><span class="err">高斯加权</span>
+<span class="w">        </span><span class="err">└──</span><span class="w"> </span><span class="n">final_score_multiplication</span><span class="p">()</span>
+</code></pre></div>
+
+<h3 id="2-run_trainingpy">2. 训练流程 (run_training.py)</h3>
+<div class="codehilite"><pre><span></span><code>run_training()
+    │
+    ├─▶ 1. 构建训练组件
+    │   ├── build_agent()
+    │   ├── build_dataset()
+    │   └── build_lightning_module()
+    │
+    ├─▶ 2. 训练循环
+    │   ├── feature_builders.compute()
+    │   ├── agent.forward() ─────────────▶ 前向传播
+    │   ├── compute_loss()
+    │   └── optimizer.step()
+    │
+    └─▶ 3. 验证和回调
+        ├── validation_step()
+        └── training_callbacks()
+</code></pre></div>
+
+<h3 id="3-agent">3. Agent计算轨迹流程</h3>
+<div class="codehilite"><pre><span></span><code>agent.compute_trajectory(agent_input)
+    │
+    ├─▶ 1. 特征提取
+    │   └── for builder in feature_builders:
+    │           features.update(builder.compute())
+    │
+    ├─▶ 2. 前向传播
+    │   └── predictions = self.forward(features)
+    │
+    └─▶ 3. 轨迹生成
+        └── Trajectory(poses, sampling)
+</code></pre></div>
+
+<h2 id="_4">四、数据流向图</h2>
+<div class="codehilite"><pre><span></span><code>┌──────────────┐      ┌──────────────┐      ┌──────────────┐
+│  Raw Sensor  │      │   Scene      │      │   Cached     │
+│     Data     │─────▶│   Loader     │─────▶│   Metrics    │
+└──────────────┘      └──────────────┘      └──────────────┘
+       │                      │                      │
+       │                      ▼                      │
+       │              ┌──────────────┐              │
+       └─────────────▶│  AgentInput  │◀─────────────┘
+                      └──────────────┘
+                              │
+                              ▼
+                      ┌──────────────┐
+                      │    Agent     │
+                      └──────────────┘
+                              │
+                              ▼
+                      ┌──────────────┐
+                      │  Trajectory  │
+                      └──────────────┘
+                              │
+                 ┌────────────┼────────────┐
+                 ▼            ▼            ▼
+         ┌──────────┐ ┌──────────┐ ┌──────────┐
+         │Simulator │ │  Scorer  │ │ Traffic  │
+         └──────────┘ └──────────┘ └──────────┘
+                 │            │            │
+                 └────────────┼────────────┘
+                              ▼
+                      ┌──────────────┐
+                      │ EPDMS Score  │
+                      └──────────────┘
+</code></pre></div>
+
+<h2 id="_5">五、关键接口调用关系</h2>
+<h3 id="1-agent">1. Agent接口实现</h3>
+<div class="codehilite"><pre><span></span><code>AbstractAgent (接口定义)
+    │
+    ├── name() ─────────────────────▶ 返回Agent名称
+    ├── initialize() ───────────────▶ 初始化模型
+    ├── get_sensor_config() ────────▶ 定义传感器需求
+    ├── compute_trajectory() ───────▶ 计算轨迹输出
+    │
+    └── (可选-学习型Agent)
+        ├── forward() ──────────────▶ 神经网络前向
+        ├── compute_loss() ─────────▶ 计算训练损失
+        ├── get_feature_builders() ─▶ 特征构建器
+        └── get_target_builders() ──▶ 目标构建器
+</code></pre></div>
+
+<h3 id="2-pdm">2. PDM组件交互</h3>
+<div class="codehilite"><pre><span></span><code>PDMClosedPlanner.compute_planner_trajectory()
+    │
+    ├─▶ PDMDrivableMap.from_simulation()
+    │       └─▶ 构建可行驶区域地图
+    │
+    ├─▶ _get_closed_loop_trajectory()
+    │       ├─▶ PDMObservation.from_simulation()
+    │       ├─▶ PDMGenerator.get_proposals()
+    │       └─▶ PDMScorer.score_proposals()
+    │
+    └─▶ PDMSimulator.simulate()
+            ├─▶ BatchKinematicBicycle.simulate()
+            └─▶ BatchLQR.track_trajectory()
+</code></pre></div>
+
+<h2 id="_6">六、模块间依赖关系</h2>
+<div class="codehilite"><pre><span></span><code><span class="err">┌─────────────────────────────────────────┐</span>
+<span class="err">│</span><span class="w">            </span><span class="nx">Application</span><span class="w"> </span><span class="nx">Layer</span><span class="w">            </span><span class="err">│</span>
+<span class="err">│</span><span class="w">  </span><span class="p">(</span><span class="nx">run_pdm_score</span><span class="p">,</span><span class="w"> </span><span class="nx">run_training</span><span class="p">,</span><span class="w"> </span><span class="nx">etc</span><span class="p">.)</span><span class="w">    </span><span class="err">│</span>
+<span class="err">└─────────────────────────────────────────┘</span>
+<span class="w">                    </span><span class="err">│</span>
+<span class="w">                    </span><span class="err">▼</span>
+<span class="err">┌─────────────────────────────────────────┐</span>
+<span class="err">│</span><span class="w">            </span><span class="nx">Agent</span><span class="w"> </span><span class="nx">Layer</span><span class="w">                  </span><span class="err">│</span>
+<span class="err">│</span><span class="w">  </span><span class="p">(</span><span class="nx">AbstractAgent</span><span class="w"> </span><span class="nx">implementations</span><span class="p">)</span><span class="w">        </span><span class="err">│</span>
+<span class="err">└─────────────────────────────────────────┘</span>
+<span class="w">                    </span><span class="err">│</span>
+<span class="w">                    </span><span class="err">▼</span>
+<span class="err">┌─────────────────────────────────────────┐</span>
+<span class="err">│</span><span class="w">          </span><span class="nx">Planning</span><span class="w"> </span><span class="nx">Layer</span><span class="w">                 </span><span class="err">│</span>
+<span class="err">│</span><span class="w">  </span><span class="p">(</span><span class="nx">PDMPlanner</span><span class="p">,</span><span class="w"> </span><span class="nx">Simulator</span><span class="p">,</span><span class="w"> </span><span class="nx">Scorer</span><span class="p">)</span><span class="w">        </span><span class="err">│</span>
+<span class="err">└─────────────────────────────────────────┘</span>
+<span class="w">                    </span><span class="err">│</span>
+<span class="w">                    </span><span class="err">▼</span>
+<span class="err">┌─────────────────────────────────────────┐</span>
+<span class="err">│</span><span class="w">           </span><span class="nx">Common</span><span class="w"> </span><span class="nx">Layer</span><span class="w">                  </span><span class="err">│</span>
+<span class="err">│</span><span class="w">  </span><span class="p">(</span><span class="nx">DataClasses</span><span class="p">,</span><span class="w"> </span><span class="nx">DataLoader</span><span class="p">,</span><span class="w"> </span><span class="nx">Enums</span><span class="p">)</span><span class="w">       </span><span class="err">│</span>
+<span class="err">└─────────────────────────────────────────┘</span>
+<span class="w">                    </span><span class="err">│</span>
+<span class="w">                    </span><span class="err">▼</span>
+<span class="err">┌─────────────────────────────────────────┐</span>
+<span class="err">│</span><span class="w">         </span><span class="nx">External</span><span class="w"> </span><span class="nx">Dependencies</span><span class="w">           </span><span class="err">│</span>
+<span class="err">│</span><span class="w">  </span><span class="p">(</span><span class="nx">nuPlan</span><span class="p">,</span><span class="w"> </span><span class="nx">PyTorch</span><span class="p">,</span><span class="w"> </span><span class="nx">NumPy</span><span class="p">,</span><span class="w"> </span><span class="nx">etc</span><span class="p">.)</span><span class="w">        </span><span class="err">│</span>
+<span class="err">└─────────────────────────────────────────┘</span>
+</code></pre></div>
+
+<h2 id="_7">七、并行处理架构</h2>
+<div class="codehilite"><pre><span></span><code><span class="n">Main</span><span class="w"> </span><span class="n">Process</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">├─▶</span><span class="w"> </span><span class="n">Ray</span><span class="w"> </span><span class="n">Distributed</span><span class="w"> </span><span class="n">Worker</span><span class="w"> </span><span class="n">Pool</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">Worker</span><span class="w"> </span><span class="mh">1</span><span class="w"> </span><span class="err">──▶</span><span class="w"> </span><span class="n">Process</span><span class="w"> </span><span class="n">Scenes</span><span class="p">[</span><span class="mh">0</span><span class="o">:</span><span class="n">n</span><span class="p">]</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">Worker</span><span class="w"> </span><span class="mh">2</span><span class="w"> </span><span class="err">──▶</span><span class="w"> </span><span class="n">Process</span><span class="w"> </span><span class="n">Scenes</span><span class="p">[</span><span class="nl">n:</span><span class="mh">2</span><span class="n">n</span><span class="p">]</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">Worker</span><span class="w"> </span><span class="mh">3</span><span class="w"> </span><span class="err">──▶</span><span class="w"> </span><span class="n">Process</span><span class="w"> </span><span class="n">Scenes</span><span class="p">[</span><span class="mh">2</span><span class="nl">n:</span><span class="mh">3</span><span class="n">n</span><span class="p">]</span>
+<span class="w">    </span><span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">Worker</span><span class="w"> </span><span class="n">N</span><span class="w"> </span><span class="err">──▶</span><span class="w"> </span><span class="n">Process</span><span class="w"> </span><span class="n">Scenes</span><span class="p">[...]</span>
+<span class="w">    </span><span class="err">│</span>
+<span class="w">    </span><span class="err">└─▶</span><span class="w"> </span><span class="n">Results</span><span class="w"> </span><span class="n">Aggregation</span>
+<span class="w">        </span><span class="err">└──</span><span class="w"> </span><span class="n">Merge</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">Output</span><span class="w"> </span><span class="n">Final</span><span class="w"> </span><span class="n">Scores</span>
+</code></pre></div>
+            </article>
+            
+            <nav class="page-nav"><a href="paper.html" class="nav-link prev">← s1: Stage-1 分数；s2: [N] Stage-2 分数数组</a><a href="核心概念总结.html" class="nav-link next">NAVSIM 核心概念总结 →</a></nav>
+        </main>
+    </div>
+</body>
+</html>

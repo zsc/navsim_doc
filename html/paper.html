@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>s1: Stage-1 分数；s2: [N] Stage-2 分数数组</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="1_AbstractAgent详解.html">AbstractAgent 详细文档</a></li><li class=""><a href="2_PDMScorer详解.html">PDMScorer 详细文档</a></li><li class=""><a href="3_SceneLoader详解.html">SceneLoader 详细文档</a></li><li class="active"><a href="paper.html">s1: Stage-1 分数；s2: [N] Stage-2 分数数组</a></li><li class=""><a href="主要模块和调用关系图.html">NAVSIM 主要模块和调用关系图</a></li><li class=""><a href="核心概念总结.html">NAVSIM 核心概念总结</a></li><li class=""><a href="重要文件和函数TOP10.html">NAVSIM 最重要的10个文件/函数</a></li><li class=""><a href="项目功能总结.html">NAVSIM 项目功能完整总结</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <p>下面这篇论文就是你现在这套 <strong>NAVSIM</strong> 代码所实现/承载的方法论本身（他们在文中也把代码指向 <code>autonomousvision/navsim</code>）。我按“<strong>论文在讲什么 → 和你现有代码一一对齐 → 怎么落地/复现 → 常见坑</strong>”来细说，并把关键段落用出处标注好。</p>
+<hr />
+<h2 id="tldr">一、TL;DR（一句话版）</h2>
+<p><strong>Pseudo‑Simulation（伪仿真）</strong> 用真实日志做开环评估，但<strong>预先</strong>为每个真实观测生成一组“潜在未来”<strong>合成视角</strong>（3D Gaussian Splatting 渲染），然后用<strong>两阶段</strong>评分并按“与阶段一终点的接近度”给阶段二打<strong>高斯权重</strong>聚合，做到既像闭环那样考察<strong>误差累积/恢复</strong>，又保持开环的<strong>可并行、高效率</strong>；与 nuPlan 闭环分数相关性 <strong>R²≈0.8</strong>，优于最佳开环法 <strong>R²≈0.7</strong>，交互调用次数约少 <strong>6×</strong>。这项工作收录 <strong>CoRL 2025</strong>，并发布了公开榜单。(<a href="https://arxiv.org/pdf/2506.04218" title="Pseudo-Simulation for Autonomous Driving">arXiv</a>)</p>
+<hr />
+<h2 id="_1">二、论文方法要点（和你现有概念快速对齐）</h2>
+<ol>
+<li><strong>两阶段评估协议</strong></li>
+</ol>
+<ul>
+<li><strong>Stage‑1</strong>：对真实观测（真实多相机+自车状态+离散驾驶指令左/直/右）推理 4s 轨迹；用 <strong>车辆动力学（Kinematic Bicycle）+ LQR</strong> 以 10 Hz 执行，交通车体是<strong>可反应</strong>的（基于 IDM 规则），得到阶段一分数与<strong>终点</strong>。这一步本质是“开环仿真+反应式背景交通”。(<a href="https://arxiv.org/pdf/2506.04218" title="Pseudo-Simulation for Autonomous Driving">arXiv</a>)</li>
+<li><strong>Stage‑2</strong>：在<strong>预生成</strong>的多组<strong>合成视角</strong>（同一场景、不同起点/朝向/速度）重复上述评分；最后按这些合成起点与 Stage‑1 终点的<strong>空间接近度</strong>做<strong>高斯加权</strong>聚合，强调<strong>更可能</strong>发生的未来。(<a href="https://arxiv.org/pdf/2506.04218" title="Pseudo-Simulation for Autonomous Driving">arXiv</a>)</li>
+</ul>
+<ol start="2">
+<li><strong>合成视角如何来</strong></li>
+</ol>
+<ul>
+<li>以专家 4s 终点为中心：<strong>横向</strong>每 0.5 m、至两侧各 2.0 m；<strong>纵向</strong>每 5.0 m，覆盖从最短刹停距离到 4 s、4.0 m/s² 可达的最远距离（高速场景会生成更多视角）。给每个起点匹配<strong>相近的人类运动史</strong>（限速差/加速度差/航向差），再对乘法指标（NC/DAC/DDC/TLC）做拒绝采样，确保都是“可评”的候选。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li>视角渲染：使用针对驾驶场景改造的 <strong>MTGS（Multi‑Traversal Gaussian Splatting）</strong> 动态重建+渲染，配套 <strong>LiDAR 配准 + BA + 位姿优化</strong> 提升精度；还对视觉质量做了半自动过滤。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+</ul>
+<ol start="3">
+<li><strong>指标：EPDMS（扩展 PDM 分数）</strong></li>
+</ol>
+<ul>
+<li><strong>乘法指标</strong>（任一 0 则总分 0）：NC / DAC / DDC / TLC。</li>
+<li><strong>加权指标</strong>（加权平均）：EP、TTC、LK、HC、EC（权重依次 5/5/2/2/2）。</li>
+<li>引入<strong>人类惩罚过滤</strong>：若<strong>人类</strong>在同场景也违规（如为绕障暂入对向），则<strong>不惩罚</strong>Agent，避免把<strong>合理的情境性操作</strong>算作错误。(<a href="https://arxiv.org/pdf/2506.04218" title="Pseudo-Simulation for Autonomous Driving">arXiv</a>)</li>
+</ul>
+<blockquote>
+<p>这些维度、权重与你项目文档里的一致；你代码里的 <code>PDMScorerConfig</code> 就是它的工程体（含 <code>human_penalty_filter</code>）。</p>
+</blockquote>
+<ol start="4">
+<li><strong>对齐闭环、效率与榜单</strong></li>
+</ol>
+<ul>
+<li>对 <strong>83 个规划器</strong>（规则+学习）做对齐分析：伪仿真与 nuPlan 闭环分数相关好，尤其是学法；在相同场景下，伪仿真平均每个场景<strong>13 次推理</strong>，nuPlan 闭环需要 <strong>80 次</strong>（8s@10Hz），<strong>6× 更省交互</strong>；即便把 Stage‑2 视角稀疏到 25%，相关性仍 &gt;0.85。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li>发布 <strong>navhard</strong> 子集的公开榜单（Stage‑1=450、Stage‑2=5462），用来揭示以往看不到的失败模式（例如特权 PDM‑Closed 舒适度项相对较弱）。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li><strong>代价与限制</strong>：视角预渲染按场景 <strong>1–2 小时</strong> 级别，适合千级规模，超大规模还需更快的神经表示；目前对真实车路实测的<strong>直接相关</strong>尚未给出，需要进一步验证。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+</ul>
+<hr />
+<h2 id="navsim">三、和你现有 NAVSIM 代码“一一对齐”</h2>
+<blockquote>
+<p>你上传的文档覆盖了 Agent 抽象、场景加载两阶段、PDM 评分与仿真、以及评估脚本与整体架构。下面逐点映射。</p>
+</blockquote>
+<ol>
+<li><strong>Agent 接口（论文中的“AV/Planner”） → <code>AbstractAgent</code></strong></li>
+</ol>
+<ul>
+<li>论文里 AV 在两个阶段都要<strong>输出 4s 轨迹（10 Hz）</strong>，这与你的 <code>AbstractAgent.compute_trajectory()</code> 完全一致；传感器需求/历史帧由 <code>get_sensor_config()</code> 定义。</li>
+<li>端到端学习 Agent（如 LTF/TransFuser）通过 <code>forward()</code> + 特征构建器走推理；非学习基线（CV/MLP）也遵循相同接口。</li>
+</ul>
+<ol start="2">
+<li><strong>两阶段数据与加载 → <code>SceneLoader</code></strong></li>
+</ol>
+<ul>
+<li>论文 Stage‑1/Stage‑2 的任务切分，对应你 Loader 里原始场景 <strong><code>tokens_stage_one</code></strong> 与合成场景 <strong><code>tokens_stage_two</code></strong>；<code>filter_synthetic_scenes()</code> 正是筛选 Stage‑2 候选的通道。</li>
+<li><code>get_agent_input_from_token()</code> 给 Agent 准备<strong>多相机/点云/自车状态/地图/路线</strong>等输入，正好对应论文任务输入。</li>
+</ul>
+<ol start="3">
+<li><strong>BEV 仿真+反应式交通 → <code>PDMSimulator</code> + IDM</strong></li>
+</ol>
+<ul>
+<li>论文 Stage‑1/2 都是<strong>不回馈闭环</strong>地执行 4s 轨迹，但带<strong>可反应交通</strong>（IDM）；你栈里对应 <code>PDMSimulator</code>（含自行车模型+LQR）与批量 IDM。</li>
+</ul>
+<ol start="4">
+<li><strong>指标与评分器 → <code>PDMScorer</code>（EPDMS）</strong></li>
+</ol>
+<ul>
+<li>乘法/加权两块、各子指标的<strong>权重/阈值</strong>、及<strong>人类惩罚过滤</strong>在你的 <code>PDMScorerConfig</code> / <code>score_proposals()</code> 里都现成可配。</li>
+</ul>
+<ol start="5">
+<li><strong>两阶段聚合 → 评估脚本 <code>run_pdm_score.py</code></strong></li>
+</ol>
+<ul>
+<li>论文说 Stage‑1 与 Stage‑2 的<strong>乘法聚合 + 高斯加权</strong>；你项目 TOP10 文档里，这部分由评估主入口脚本完成（第一/二阶段评分与<strong>聚合逻辑</strong>集中在该脚本）。</li>
+<li>你的“系统架构与调用关系图”也明确画出了<strong>两阶段评估</strong>主流程与组件交互（Agent → 仿真/评分 → 聚合）。</li>
+</ul>
+<ol start="6">
+<li><strong>论文“NavHard 榜单/整体框架” → 你的“项目功能总结/核心概念”</strong></li>
+</ol>
+<ul>
+<li>文档里“伪仿真、EPDMS、两阶段、6×提速”的总体定位，与论文摘要/结论一致。</li>
+</ul>
+<hr />
+<h2 id="_2">四、落地与复现：工程步骤清单（按你代码组织）</h2>
+<blockquote>
+<p>下面是“最小改动即可跑通”的路线。变量命名按你当前模块来写。</p>
+</blockquote>
+<h3 id="a">A. <strong>准备与预渲染（一次性离线）</strong></h3>
+<ol>
+<li>选定评估子集（建议先用论文的 <strong>navhard</strong> 子集规模思路），用 <code>SceneLoader.filter_scenes()</code> 得到 Stage‑1 tokens。</li>
+<li>按论文采样规则生成 Stage‑2 起点（横 0.5 m 到 ±2 m；纵 5 m 采样、受 4 s@4.0 m/s² 约束），并执行<strong>人类轨迹匹配与拒绝采样</strong>（违反 NC/DAC/DDC/TLC 的起点剔除）。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li>对保留下来的候选位姿，跑 <strong>MTGS 动态重建</strong>并渲染多相机视角；把结果放到 <code>synthetic_scenes_path</code>，让 <code>SceneLoader.filter_synthetic_scenes()</code> 能索引到。</li>
+</ol>
+<blockquote>
+<p>论文注：该步骤<strong>每场景约 1–2 小时</strong>，是主要离线成本。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</p>
+</blockquote>
+<h3 id="b">B. <strong>阶段一/二评估主流程</strong></h3>
+<ol>
+<li>实例化 Agent（学习/非学习均可）；<code>get_sensor_config()</code> 只开必要模态以控算力。</li>
+<li><strong>Stage‑1</strong>：</li>
+</ol>
+<ul>
+<li>
+<p><code>get_agent_input_from_token()</code> → <code>agent.compute_trajectory()</code> → <code>PDMSimulator.simulate()</code>（Kinematic Bicycle + LQR、<strong>IDM 开启</strong>）→ <code>PDMScorer.score_proposals()</code>（<strong>开启 <code>human_penalty_filter</code></strong>）。
+3. <strong>Stage‑2</strong>：</p>
+</li>
+<li>
+<p>遍历 <code>tokens_stage_two</code> 的合场景，重复上一步评分流程拿到一组分数。
+4. <strong>聚合</strong>：</p>
+</li>
+<li>
+<p>用<strong>高斯权重</strong>对 Stage‑2 分数加权（权重取决于“Stage‑2 起点 ↔ Stage‑1 终点”的距离），再与 Stage‑1 分数做<strong>乘法聚合</strong>。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</p>
+</li>
+</ul>
+<p><strong>参考实现伪码（放到你的评估脚本聚合处）：</strong></p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># s1: Stage-1 分数；s2: [N] Stage-2 分数数组</span>
+<span class="c1"># p2: [N,2] Stage-2 起点坐标；p1: [2] Stage-1 终点；sigma: 高斯核方差</span>
+<span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">p2</span> <span class="o">-</span> <span class="n">p1</span><span class="p">)</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">sigma</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
+<span class="n">w</span> <span class="o">=</span> <span class="n">w</span> <span class="o">/</span> <span class="p">(</span><span class="n">w</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">+</span> <span class="mf">1e-8</span><span class="p">)</span>
+<span class="n">final_score</span> <span class="o">=</span> <span class="n">s1</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">s2</span><span class="p">)</span>  <span class="c1"># 论文默认：跨阶段用乘法，Stage-2 用高斯加权平均</span>
+</code></pre></div>
+
+<blockquote>
+<p>你的 TOP10 文档指出<strong>聚合逻辑在评估入口脚本</strong>中实现，这里正是对应的落点。</p>
+</blockquote>
+<hr />
+<h2 id="_3">五、结果怎么看（与论文一致的“验收标准”）</h2>
+<ul>
+<li><strong>对齐性</strong>：伪仿真分数与 nuPlan 闭环分数的点云图应表现出高线性/秩相关（论文示例用 83 个规划器做了相关分析）。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li><strong>效率</strong>：每个场景 Agent 推理次数 ≈ 1（Stage‑1） + ~12（Stage‑2 平均）≈ 13；而 8 s 闭环要 80 次（10 Hz），你应能观测到<strong>~6×</strong> 交互节省。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li><strong>稳健性揭示</strong>：Stage‑2 普遍比分数下降（对分布偏移更敏感），能暴露以往榜单难以捕捉的失败模式（如舒适度）。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+</ul>
+<hr />
+<h2 id="_4">六、常见坑与工程建议</h2>
+<ol>
+<li><strong>IDM 反应式交通</strong>要开：否则你测到的是“非反应式回放”，和论文设定不一致（现实感退化）。你的仿真栈已包含 IDM 策略与批量接口。</li>
+<li><strong>人类惩罚过滤</strong>要配：<code>PDMScorerConfig.human_penalty_filter=True</code>，并确保传入 <code>human_past_trajectory</code>；否则会把“合理避障”当违规。</li>
+<li><strong>合成视角质量门控</strong>：渲染前后都要做质量过滤（论文做了水滴/眩光等异常筛除与 LPIPS 评估）；低质视角会误伤 LK/TTC 等分数。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li><strong>权重核宽度（σ）</strong>：σ 太大 → 稀释最可能未来；太小 → 过拟合单一视角。论文对不同方差做了对比，默认较小方差表现更好。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li><strong>缓存/并行</strong>：合成视角数量可观，务必结合你现有的<strong>指标缓存、批处理与 Ray 并行</strong>来控时。</li>
+</ol>
+<hr />
+<h2 id="_5">七、和你代码的“名词到实现”对照速查</h2>
+<ul>
+<li><strong>Pseudo‑Simulation</strong>（两阶段 + 合成视角 + 加权聚合） → <code>run_pdm_score.py</code> 评估主流程 + <code>SceneLoader</code> 两阶段 token + 评分聚合实现。</li>
+<li><strong>EPDMS 指标</strong> → <code>PDMScorer.score_proposals()</code> + <code>PDMScorerConfig</code> 权重阈值；含<strong>人类惩罚过滤</strong>。</li>
+<li><strong>仿真执行</strong> → <code>PDMSimulator</code>（Kinematic Bicycle + LQR）+ <strong>IDM</strong> 交通。</li>
+<li><strong>Agent/Planner</strong> → <code>AbstractAgent</code>（传感器配置、前向/轨迹输出接口），兼容 CV/MLP/LTF/Transfuser 等。</li>
+<li><strong>系统图与调用关系</strong> → 你的“主要模块和调用关系图”。</li>
+</ul>
+<hr />
+<h2 id="_6">八、论文关键信息（便于查阅原文）</h2>
+<ul>
+<li><strong>版本与会议</strong>：v2（<strong>2025‑08‑27</strong>），<strong>CoRL 2025</strong>；摘要与方法框、R²、效率、代码链接等见论文首页与摘要。(<a href="https://arxiv.org/abs/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">arXiv</a>)</li>
+<li><strong>采样与渲染细节</strong>：Stage‑2 起点网格、历史匹配与拒绝采样规则，MTGS 渲染与位姿优化等。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li><strong>对齐分析与效率</strong>：83 个规划器相关性、13 vs 80 次推理、密度消融等。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li><strong>NavHard 榜单</strong>：450（S1）/5462（S2）与子分项对比。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+<li><strong>限制</strong>：预处理 1–2 小时/场景、与实际道路部署的相关性待验证。(<a href="https://ar5iv.org/pdf/2506.04218" title="[2506.04218] Pseudo-Simulation for Autonomous Driving">ar5iv</a>)</li>
+</ul>
+<hr />
+<p>如果你愿意，我可以基于你当前的 <code>run_pdm_score.py</code> 框架，把<strong>高斯加权聚合</strong>与<strong>IDM 反应式交通</strong>的关键开关/代码位置直接标注出来，并给一个最小可运行的评估脚本骨架（保持你现有数据/模型不变）。</p>
+            </article>
+            
+            <nav class="page-nav"><a href="3_SceneLoader详解.html" class="nav-link prev">← SceneLoader 详细文档</a><a href="主要模块和调用关系图.html" class="nav-link next">NAVSIM 主要模块和调用关系图 →</a></nav>
+        </main>
+    </div>
+</body>
+</html>
